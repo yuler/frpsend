@@ -1,0 +1,9 @@
+# FRP logs
+frpc.log
+
+# FRP config (contains server address and token)
+frpc.toml
+
+# OS
+.DS_Store
+Thumbs.db

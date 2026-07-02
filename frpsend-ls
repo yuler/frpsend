@@ -1,0 +1,99 @@
+#!/bin/bash
+# frpsend-ls - FRP tunnel + LocalSend
+# Usage: frpsend-ls [file or folder path]
+# Ctrl+C stops all services
+
+REAL_PATH="$(readlink -f "$0")"
+SCRIPT_DIR="$(dirname "$REAL_PATH")"
+FRPC_CONFIG="$SCRIPT_DIR/frpc.toml"
+
+# gum is optional — fall back to plain output
+if command -v gum &>/dev/null; then
+    log_info()  { gum log -l info "$*"; }
+    log_warn()  { gum log -l warn "$*"; }
+    log_error() { gum log -l error "$*"; }
+else
+    log_info()  { echo "[INFO] $*"; }
+    log_warn()  { echo "[WARN] $*"; }
+    log_error() { echo "[ERROR] $*" >&2; }
+fi
+
+cleanup() {
+    log_info "Stopping..."
+    [ -n "$FRPC_PID" ] && kill "$FRPC_PID" 2>/dev/null
+    wait "$FRPC_PID" 2>/dev/null
+    log_info "Stopped"
+    exit 0
+}
+trap cleanup SIGINT SIGTERM
+
+# Check config file
+if [ ! -f "$FRPC_CONFIG" ]; then
+    log_error "Config not found: $FRPC_CONFIG"
+    log_info "Copy frpc.toml.example to frpc.toml and fill in your settings"
+    exit 1
+fi
+
+# Read serverAddr and remotePort from frpc.toml
+SERVER_ADDR=$(grep -oP 'serverAddr\s*=\s*"\K[^"]+' "$FRPC_CONFIG")
+REMOTE_PORT=$(grep -oP 'remotePort\s*=\s*\K\d+' "$FRPC_CONFIG" | head -1)
+
+if [ -z "$SERVER_ADDR" ]; then
+    log_error "Cannot read serverAddr from $FRPC_CONFIG"
+    exit 1
+fi
+
+REMOTE_PORT="${REMOTE_PORT:-53317}"
+
+# Check frpc
+if ! command -v frpc &>/dev/null; then
+    log_error "frpc not found"
+    exit 1
+fi
+
+# Open file if argument provided
+if [ -n "$1" ]; then
+    TARGET="$1"
+    if [ -e "$TARGET" ]; then
+        xdg-open "$(dirname "$(realpath "$TARGET")")" 2>/dev/null &
+    else
+        log_error "File not found: $TARGET"
+    fi
+fi
+
+# Start LocalSend
+nohup localsend_app > /dev/null 2>&1 &
+
+# Start FRP
+frpc -c "$FRPC_CONFIG" &>/dev/null &
+FRPC_PID=$!
+
+sleep 1
+
+if ! kill -0 "$FRPC_PID" 2>/dev/null; then
+    log_error "FRP failed to start"
+    cleanup
+fi
+
+# Display connection info
+echo ""
+if command -v gum &>/dev/null; then
+    gum style \
+        --border normal \
+        --border-foreground 212 \
+        --align center \
+        --padding "1 2" \
+        "  LocalSend over FRP  " \
+        "" \
+        "  Connect to:  " \
+        "  $(gum style --foreground 99 "$SERVER_ADDR:$REMOTE_PORT")  " \
+        ""
+else
+    echo "===== LocalSend over FRP ====="
+    echo "  Connect to: $SERVER_ADDR:$REMOTE_PORT"
+    echo "================================"
+fi
+echo ""
+
+# Wait for exit
+wait "$FRPC_PID"

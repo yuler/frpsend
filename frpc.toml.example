@@ -1,0 +1,13 @@
+serverAddr = "YOUR_SERVER_IP"
+serverPort = 7000
+
+[auth]
+method = "token"
+token = "YOUR_TOKEN"
+
+[[proxies]]
+name = "frpsend"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 53317
+remotePort = 53317
